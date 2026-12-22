@@ -37,19 +37,26 @@ interface LyricsPayload {
   plain: string;
 }
 
+interface BuiltLine {
+  el: HTMLElement;
+  words: HTMLElement[];
+  starts: number[];
+  ends: number[];
+}
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const card = $('card');
-const bg = $('bg');
 const cover = $<HTMLImageElement>('cover');
 const titleEl = $('title');
 const artistEl = $('artist');
 const appEl = $('app');
 const lyricsEl = $('lyrics');
+const inner = $('lyricsInner');
+const msgEl = $('lyricsMsg');
 const seek = $<HTMLInputElement>('seek');
 const t0 = $('t0');
 const t1 = $('t1');
 const playBtn = $('play');
-const lines = Array.from(lyricsEl.querySelectorAll<HTMLElement>('.ln'));
 
 let track: TrackPayload | null = null;
 let lyrics: LyricsPayload | null = null;
@@ -58,9 +65,15 @@ let duration = 0;
 let playing = false;
 let stamp = performance.now();
 let seeking = false;
-let lastSig = '';
+
+let built: BuiltLine[] = [];
+let builtKey = '';
+let activeIdx = -2;
+let msgText = '';
 let shownPlayer: boolean | null = null;
 let shownLyrics: boolean | null = null;
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 const fmt = (s: number) => {
   const t = Math.max(0, Math.floor(s));
@@ -69,31 +82,38 @@ const fmt = (s: number) => {
 
 const prettyApp = (app: string) => app.replace(/^.*!/, '').replace(/\.exe$/i, '');
 
+const control = (action: string) => void invoke('media_control', { action });
+
 function setProgress(pct: number) {
-  seek.style.setProperty('--p', `${Math.min(100, Math.max(0, pct))}%`);
+  seek.style.setProperty('--p', `${clamp(pct, 0, 100)}%`);
 }
 
 function setPlaying(v: boolean) {
   playing = v;
   playBtn.classList.toggle('is-playing', v);
+  card.classList.toggle('playing', v);
 }
 
 function setCover(url: string | null) {
   if (!url) {
     cover.removeAttribute('src');
     cover.style.visibility = 'hidden';
-    bg.style.backgroundImage = 'none';
+    card.style.setProperty('--cover', 'none');
     return;
   }
   cover.src = url;
   cover.style.visibility = 'visible';
-  bg.style.backgroundImage = `url("${url}")`;
+  card.style.setProperty('--cover', `url("${url}")`);
   extractPalette(url)
     .then((p) => {
       const c = p[0];
-      const s = Math.max(50, c.s).toFixed(0);
-      const l = Math.min(65, Math.max(45, c.l)).toFixed(0);
-      card.style.setProperty('--accent', `hsl(${c.h.toFixed(0)} ${s}% ${l}%)`);
+      const s = Math.max(55, c.s);
+      const l = clamp(c.l, 50, 68);
+      card.style.setProperty('--accent', `hsl(${c.h.toFixed(0)} ${s.toFixed(0)}% ${l.toFixed(0)}%)`);
+      card.style.setProperty(
+        '--glow',
+        `hsl(${c.h.toFixed(0)} ${s.toFixed(0)}% ${Math.min(80, l + 12).toFixed(0)}% / 0.6)`,
+      );
     })
     .catch(() => {});
 }
@@ -102,7 +122,8 @@ function layout() {
   if (shownLyrics !== settings.showLyrics) {
     shownLyrics = settings.showLyrics;
     lyricsEl.style.display = settings.showLyrics ? '' : 'none';
-    void getCurrentWindow().setSize(new LogicalSize(440, settings.showLyrics ? 270 : 178));
+    activeIdx = -2;
+    void getCurrentWindow().setSize(new LogicalSize(460, settings.showLyrics ? 420 : 236));
   }
   if (shownPlayer !== settings.showPlayer) {
     shownPlayer = settings.showPlayer;
@@ -111,44 +132,115 @@ function layout() {
   }
 }
 
-function setLines(arr: string[]) {
-  const sig = arr.join('\u0001');
-  if (sig === lastSig) return;
-  lastSig = sig;
-  lines.forEach((el, i) => {
-    el.textContent = arr[i] ?? '';
+function showMsg(text: string) {
+  if (msgText === text) return;
+  msgText = text;
+  msgEl.textContent = text;
+  msgEl.style.display = 'grid';
+  inner.style.display = 'none';
+}
+
+function showLines() {
+  if (msgText !== '') {
+    msgText = '';
+    msgEl.style.display = 'none';
+    inner.style.display = '';
+    activeIdx = -2;
+  }
+}
+
+function buildLines(l: LyricsPayload) {
+  inner.textContent = '';
+  built = l.synced.map((ln, i) => {
+    const el = document.createElement('div');
+    el.className = 'ln';
+    const text = ln.text.trim() || '\u266a';
+    const parts = text.split(/\s+/);
+    const words = parts.map((part, k) => {
+      const w = document.createElement('span');
+      w.className = 'w';
+      w.textContent = part;
+      el.append(w);
+      if (k < parts.length - 1) el.append(document.createTextNode(' '));
+      return w;
+    });
+
+    // LRCLIB is line-synced only, so word timing is estimated from word length
+    const next = l.synced[i + 1];
+    const gap = next ? next.t - ln.t : 5;
+    const chars = parts.reduce((a, p) => a + p.length + 1, 0);
+    const dur = Math.max(0.4, Math.min(gap * 0.92, Math.max(1, chars * 0.085 + 0.5)));
+    const weights = parts.map((p) => p.length + 1);
+    const total = weights.reduce((a, b) => a + b, 0);
+    let acc = 0;
+    const starts: number[] = [];
+    const ends: number[] = [];
+    for (const wt of weights) {
+      starts.push(ln.t + (acc / total) * dur);
+      acc += wt;
+      ends.push(ln.t + (acc / total) * dur);
+    }
+
+    el.addEventListener('click', () => control(`seek:${ln.t.toFixed(2)}`));
+    inner.append(el);
+    return { el, words, starts, ends };
   });
-  lyricsEl.classList.remove('rise');
-  void lyricsEl.offsetWidth;
-  lyricsEl.classList.add('rise');
+}
+
+function centerOn(i: number) {
+  const b = built[i];
+  if (!b) return;
+  const ty = lyricsEl.clientHeight * 0.36 - (b.el.offsetTop + b.el.offsetHeight / 2);
+  inner.style.transform = `translateY(${ty.toFixed(1)}px)`;
+}
+
+function highlight(l: LyricsPayload, p: number) {
+  let idx = -1;
+  for (let i = 0; i < l.synced.length; i++) {
+    if (l.synced[i].t <= p) idx = i;
+    else break;
+  }
+
+  if (idx !== activeIdx) {
+    activeIdx = idx;
+    const focus = Math.max(idx, 0);
+    built.forEach((b, i) => {
+      b.el.style.setProperty('--d', String(Math.min(4, Math.abs(i - focus))));
+      b.el.classList.toggle('active', i === idx);
+    });
+    centerOn(focus);
+  }
+
+  if (idx >= 0) {
+    const b = built[idx];
+    b.words.forEach((w, k) => {
+      const pr = clamp((p - b.starts[k]) / (b.ends[k] - b.starts[k]), 0, 1);
+      const pct = `${(-12 + pr * 124).toFixed(1)}%`;
+      if (w.dataset.p !== pct) {
+        w.style.setProperty('--p', pct);
+        w.dataset.p = pct;
+      }
+    });
+  }
 }
 
 function renderLyrics(p: number) {
   if (!settings.showLyrics) return;
-  if (!track || !track.active) {
-    setLines(['', '', 'Nothing playing', '', '']);
-    return;
-  }
-  if (!lyrics || lyrics.key !== track.key || lyrics.loading) {
-    setLines(['', '', 'Loading lyrics\u2026', '', '']);
-    return;
-  }
-  if (lyrics.instrumental) {
-    setLines(['', '', '\u266a Instrumental \u266a', '', '']);
-    return;
-  }
+  if (!track || !track.active) return showMsg('Nothing playing');
+  if (!lyrics || lyrics.key !== track.key || lyrics.loading) return showMsg('Loading lyrics\u2026');
+  if (lyrics.instrumental) return showMsg('\u266a Instrumental \u266a');
   if (lyrics.synced.length === 0) {
-    setLines(['', '', lyrics.found ? 'Lyrics are not time-synced' : 'No lyrics found', '', '']);
-    return;
+    return showMsg(lyrics.found ? 'Lyrics are not time-synced' : 'No lyrics found');
   }
-  let idx = -1;
-  for (let i = 0; i < lyrics.synced.length; i++) {
-    if (lyrics.synced[i].t <= p) idx = i;
-    else break;
+
+  const key = `${lyrics.key}:${lyrics.synced.length}`;
+  if (key !== builtKey) {
+    builtKey = key;
+    buildLines(lyrics);
+    activeIdx = -2;
   }
-  const at = (o: number) => lyrics!.synced[idx + o]?.text ?? '';
-  const mid = at(0);
-  setLines([at(-2), at(-1), idx >= 0 ? mid || '\u266a' : '', at(1), at(2)]);
+  showLines();
+  highlight(lyrics, p);
 }
 
 function tick() {
@@ -185,10 +277,8 @@ listen<PlaybackPayload>('playback-position', (e) => {
 
 listen<LyricsPayload>('lyrics', (e) => {
   lyrics = e.payload;
-  lastSig = '';
 });
 
-const control = (action: string) => void invoke('media_control', { action });
 $('prev').addEventListener('click', () => control('prev'));
 $('next').addEventListener('click', () => control('next'));
 playBtn.addEventListener('click', () => control('toggle'));
@@ -212,7 +302,7 @@ seek.addEventListener('change', () => {
 
 card.addEventListener('mousedown', (e) => {
   const t = e.target as HTMLElement;
-  if (t.closest('button,input')) return;
+  if (t.closest('button,input,#lyrics')) return;
   void getCurrentWindow().startDragging();
 });
 
