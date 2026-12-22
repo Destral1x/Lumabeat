@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { DEFAULTS, PRESETS, settings, update } from './config';
 import type { Settings } from './config';
+import { updatesSection } from './updates';
 
 type Opt = [string, string];
 
@@ -237,6 +238,7 @@ async function main() {
   for (const s of sections) app.append(renderSection(s));
   app.append(await monitorsSection());
   app.append(await appSection());
+  app.append(await updatesSection());
   app.append(actions());
 }
 

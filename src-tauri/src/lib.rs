@@ -99,6 +99,8 @@ pub fn run() {
                     MacosLauncher::LaunchAgent,
                     None,
                 ))?;
+                handle.plugin(tauri_plugin_updater::Builder::new().build())?;
+                handle.plugin(tauri_plugin_process::init())?;
             }
             overlay::create_all(&handle)?;
             tray::init(&handle)?;
