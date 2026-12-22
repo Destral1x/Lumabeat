@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { CONFIG, PRESETS } from "./config";
 
 interface AudioPayload {
   level: number;
@@ -11,6 +12,7 @@ interface AudioPayload {
 const canvas = document.getElementById("glow-canvas") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
 
+type Key = "level" | "bass" | "mid" | "treble";
 const target = { level: 0, bass: 0, mid: 0, treble: 0 };
 const cur = { level: 0, bass: 0, mid: 0, treble: 0 };
 let pulse = 0;
@@ -36,35 +38,45 @@ listen<AudioPayload>("audio-level", (e) => {
   lastEvent = performance.now();
 });
 
-function smooth(key: "level" | "bass" | "mid" | "treble") {
+function smooth(key: Key) {
   const t = target[key];
   const c = cur[key];
-  // fast attack, slow release
-  cur[key] = c + (t - c) * (t > c ? 0.55 : 0.08);
+  cur[key] = c + (t - c) * (t > c ? CONFIG.attack : CONFIG.release);
 }
 
-function edge(
-  x0: number, y0: number, x1: number, y1: number,
-  rx: number, ry: number, rw: number, rh: number,
-  color: string,
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+function drawEdge(
+  poly: [number, number][],
+  gx0: number, gy0: number, gx1: number, gy1: number,
+  hue: number, sat: number, light: number, alpha: number,
 ) {
-  const g = ctx.createLinearGradient(x0, y0, x1, y1);
-  g.addColorStop(0, color);
-  g.addColorStop(1, "rgba(0,0,0,0)");
+  const g = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+  const steps = 6;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const a = alpha * Math.pow(1 - t, CONFIG.falloff);
+    g.addColorStop(t, `hsla(${hue}, ${sat}%, ${light}%, ${a})`);
+  }
   ctx.fillStyle = g;
-  ctx.fillRect(rx, ry, rw, rh);
+  ctx.beginPath();
+  ctx.moveTo(poly[0][0], poly[0][1]);
+  for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function frame(now: number) {
   const w = window.innerWidth;
   const h = window.innerHeight;
+  const preset = PRESETS[CONFIG.preset] ?? PRESETS.rainbow;
 
-  // no audio events for a while -> idle breathing
-  const idle = now - lastEvent > 1500;
-  if (idle) {
+  if (CONFIG.idleBreathing && now - lastEvent > CONFIG.idleAfterMs) {
     const breath = (Math.sin(now / 1200) * 0.5 + 0.5) * 0.15;
     target.level = target.bass = breath;
     target.mid = target.treble = 0.1;
+  } else if (now - lastEvent > CONFIG.idleAfterMs) {
+    target.level = target.bass = target.mid = target.treble = 0;
   }
 
   smooth("level");
@@ -72,24 +84,57 @@ function frame(now: number) {
   smooth("mid");
   smooth("treble");
   pulse *= 0.9;
-  hueBase = (hueBase + 0.15 + cur.treble * 0.8) % 360;
+  hueBase = (hueBase + CONFIG.hueDrift + cur.treble * 0.8) % 360;
 
-  const thickness = 24 + cur.bass * 95 + pulse * 55;
-  const alpha = Math.min(1, 0.12 + cur.level * 0.55 + pulse * 0.3);
-  const hueA = (hueBase + cur.mid * 70) % 360;
-  const hueB = (hueA + 50 + cur.treble * 80) % 360;
-  const light = 52 + pulse * 18;
-  const colA = `hsla(${hueA}, 95%, ${light}%, ${alpha})`;
-  const colB = `hsla(${hueB}, 95%, ${light}%, ${alpha})`;
+  // edge order: top, right, bottom, left
+  const unified = cur.level * 0.6 + cur.bass * 0.4;
+  const energy =
+    CONFIG.mode === "split"
+      ? [cur.treble, cur.mid, cur.bass, cur.mid]
+      : [unified, unified, unified, unified];
 
-  ctx.globalCompositeOperation = "source-over";
+  const maxT = CONFIG.maxThickness * 1.3;
+  const t = energy.map((e) =>
+    clamp(
+      CONFIG.minThickness +
+        (CONFIG.maxThickness - CONFIG.minThickness) * e * 0.7 +
+        pulse * CONFIG.beatFlash * 35,
+      0,
+      maxT,
+    ),
+  );
+  const alpha = energy.map((e) =>
+    clamp((0.15 + e * 0.6 + pulse * 0.3 * CONFIG.beatFlash) * CONFIG.intensity, 0, 1),
+  );
+  const hue = [0, 1, 2, 3].map((i) => {
+    if (preset.hues === "rainbow") return (hueBase + i * 70 + cur.mid * 40) % 360;
+    return (
+      (preset.hues[i] + (cur.mid - 0.5) * 20 + Math.sin(now / 3000 + i) * 8 + 360) % 360
+    );
+  });
+  const light = clamp(preset.lightness + pulse * 15 * CONFIG.beatFlash, 0, 92);
+  const sat = preset.saturation;
+
+  const [tt, tr, tb, tl] = t;
   ctx.clearRect(0, 0, w, h);
-  ctx.globalCompositeOperation = "lighter";
 
-  edge(0, 0, 0, thickness, 0, 0, w, thickness, colA);
-  edge(0, h, 0, h - thickness, 0, h - thickness, w, thickness, colB);
-  edge(0, 0, thickness, 0, 0, 0, thickness, h, colA);
-  edge(w, 0, w - thickness, 0, w - thickness, 0, thickness, h, colB);
+  // Mitered frame: four trapezoids that tile the border with no overlap
+  drawEdge(
+    [[0, 0], [w, 0], [w - tr, tt], [tl, tt]],
+    0, 0, 0, tt, hue[0], sat, light, alpha[0],
+  );
+  drawEdge(
+    [[w, 0], [w, h], [w - tr, h - tb], [w - tr, tt]],
+    w, 0, w - tr, 0, hue[1], sat, light, alpha[1],
+  );
+  drawEdge(
+    [[0, h], [w, h], [w - tr, h - tb], [tl, h - tb]],
+    0, h, 0, h - tb, hue[2], sat, light, alpha[2],
+  );
+  drawEdge(
+    [[0, 0], [tl, tt], [tl, h - tb], [0, h]],
+    0, 0, tl, 0, hue[3], sat, light, alpha[3],
+  );
 
   requestAnimationFrame(frame);
 }
