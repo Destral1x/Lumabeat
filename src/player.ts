@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import { onSettings, settings, update } from './config';
 import { extractPalette } from './palette';
+import { wordTimes } from './wordtiming';
 
 interface TrackPayload {
   key: string;
@@ -165,21 +166,9 @@ function buildLines(l: LyricsPayload) {
       return w;
     });
 
-    // LRCLIB is line-synced only, so word timing is estimated from word length
     const next = l.synced[i + 1];
     const gap = next ? next.t - ln.t : 5;
-    const chars = parts.reduce((a, p) => a + p.length + 1, 0);
-    const dur = Math.max(0.4, Math.min(gap * 0.92, Math.max(1, chars * 0.085 + 0.5)));
-    const weights = parts.map((p) => p.length + 1);
-    const total = weights.reduce((a, b) => a + b, 0);
-    let acc = 0;
-    const starts: number[] = [];
-    const ends: number[] = [];
-    for (const wt of weights) {
-      starts.push(ln.t + (acc / total) * dur);
-      acc += wt;
-      ends.push(ln.t + (acc / total) * dur);
-    }
+    const { starts, ends } = wordTimes(parts, ln.t, gap);
 
     el.addEventListener('click', () => control(`seek:${ln.t.toFixed(2)}`));
     inner.append(el);
