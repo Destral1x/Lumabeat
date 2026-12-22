@@ -18,8 +18,11 @@ export const PRESETS: Record<string, Preset> = {
 };
 
 export const CONFIG = {
-  preset: "neon" as keyof typeof PRESETS | string,
+  preset: "neon" as keyof typeof PRESETS | string, // used when no cover art is available
   mode: "split" as Mode,
+
+  useCoverColors: true, // take colors from the album art of the current track
+  colorSmoothing: 0.05, // how fast colors blend when the track changes (0..1)
 
   minThickness: 20, // px at silence
   maxThickness: 150, // px at full bass

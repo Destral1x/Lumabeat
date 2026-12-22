@@ -1,5 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { CONFIG, PRESETS } from "./config";
+import type { Preset } from "./config";
+import { extractPalette } from "./palette";
+import type { Hsl } from "./palette";
 
 interface AudioPayload {
   level: number;
@@ -7,6 +10,16 @@ interface AudioPayload {
   mid: number;
   treble: number;
   beat: boolean;
+}
+
+interface TrackPayload {
+  active: boolean;
+  playing: boolean;
+  title: string;
+  artist: string;
+  album: string;
+  app: string;
+  cover: string | null;
 }
 
 const canvas = document.getElementById("glow-canvas") as HTMLCanvasElement;
@@ -18,6 +31,11 @@ const cur = { level: 0, bass: 0, mid: 0, treble: 0 };
 let pulse = 0;
 let hueBase = 220;
 let lastEvent = 0;
+
+let coverPalette: Hsl[] | null = null;
+let lastCover: string | null = null;
+let lastTrackKey = "";
+const edgeCur: Hsl[] = [0, 1, 2, 3].map(() => ({ h: 220, s: 90, l: 55 }));
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
@@ -38,6 +56,28 @@ listen<AudioPayload>("audio-level", (e) => {
   lastEvent = performance.now();
 });
 
+listen<TrackPayload>("track-changed", async (e) => {
+  const p = e.payload;
+  const key = `${p.app}|${p.title}|${p.artist}`;
+  if (key !== lastTrackKey) {
+    lastTrackKey = key;
+    console.log(`[lumabeat] ${p.active ? (p.playing ? "playing" : "paused") : "no session"}: ${p.artist} - ${p.title} (${p.app})`);
+  }
+  if (!CONFIG.useCoverColors || !p.active || !p.cover) {
+    coverPalette = null;
+    lastCover = null;
+    return;
+  }
+  if (p.cover === lastCover) return;
+  lastCover = p.cover;
+  try {
+    coverPalette = await extractPalette(p.cover);
+  } catch (err) {
+    console.warn("[lumabeat] palette extraction failed", err);
+    coverPalette = null;
+  }
+});
+
 function smooth(key: Key) {
   const t = target[key];
   const c = cur[key];
@@ -45,6 +85,25 @@ function smooth(key: Key) {
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+function targetColor(i: number, preset: Preset): Hsl {
+  if (coverPalette) {
+    const c = coverPalette[[0, 1, 2, 1][i]];
+    return { h: c.h, s: clamp(c.s, 60, 100), l: clamp(c.l, 50, 64) };
+  }
+  if (preset.hues === "rainbow") {
+    return { h: (hueBase + i * 70) % 360, s: preset.saturation, l: preset.lightness };
+  }
+  return { h: preset.hues[i], s: preset.saturation, l: preset.lightness };
+}
+
+function blendColor(c: Hsl, t: Hsl) {
+  const k = CONFIG.colorSmoothing;
+  const dh = ((t.h - c.h + 540) % 360) - 180;
+  c.h = (c.h + dh * k + 360) % 360;
+  c.s += (t.s - c.s) * k;
+  c.l += (t.l - c.l) * k;
+}
 
 function drawEdge(
   poly: [number, number][],
@@ -86,6 +145,8 @@ function frame(now: number) {
   pulse *= 0.9;
   hueBase = (hueBase + CONFIG.hueDrift + cur.treble * 0.8) % 360;
 
+  for (let i = 0; i < 4; i++) blendColor(edgeCur[i], targetColor(i, preset));
+
   // edge order: top, right, bottom, left
   const unified = cur.level * 0.6 + cur.bass * 0.4;
   const energy =
@@ -106,14 +167,11 @@ function frame(now: number) {
   const alpha = energy.map((e) =>
     clamp((0.15 + e * 0.6 + pulse * 0.3 * CONFIG.beatFlash) * CONFIG.intensity, 0, 1),
   );
-  const hue = [0, 1, 2, 3].map((i) => {
-    if (preset.hues === "rainbow") return (hueBase + i * 70 + cur.mid * 40) % 360;
-    return (
-      (preset.hues[i] + (cur.mid - 0.5) * 20 + Math.sin(now / 3000 + i) * 8 + 360) % 360
-    );
-  });
-  const light = clamp(preset.lightness + pulse * 15 * CONFIG.beatFlash, 0, 92);
-  const sat = preset.saturation;
+  const hue = edgeCur.map(
+    (c, i) => (c.h + (cur.mid - 0.5) * 20 + Math.sin(now / 3000 + i) * 8 + 360) % 360,
+  );
+  const sat = edgeCur.map((c) => clamp(c.s, 0, 100));
+  const light = edgeCur.map((c) => clamp(c.l + pulse * 15 * CONFIG.beatFlash, 0, 92));
 
   const [tt, tr, tb, tl] = t;
   ctx.clearRect(0, 0, w, h);
@@ -121,19 +179,19 @@ function frame(now: number) {
   // Mitered frame: four trapezoids that tile the border with no overlap
   drawEdge(
     [[0, 0], [w, 0], [w - tr, tt], [tl, tt]],
-    0, 0, 0, tt, hue[0], sat, light, alpha[0],
+    0, 0, 0, tt, hue[0], sat[0], light[0], alpha[0],
   );
   drawEdge(
     [[w, 0], [w, h], [w - tr, h - tb], [w - tr, tt]],
-    w, 0, w - tr, 0, hue[1], sat, light, alpha[1],
+    w, 0, w - tr, 0, hue[1], sat[1], light[1], alpha[1],
   );
   drawEdge(
     [[0, h], [w, h], [w - tr, h - tb], [tl, h - tb]],
-    0, h, 0, h - tb, hue[2], sat, light, alpha[2],
+    0, h, 0, h - tb, hue[2], sat[2], light[2], alpha[2],
   );
   drawEdge(
     [[0, 0], [tl, tt], [tl, h - tb], [0, h]],
-    0, 0, tl, 0, hue[3], sat, light, alpha[3],
+    0, 0, tl, 0, hue[3], sat[3], light[3], alpha[3],
   );
 
   requestAnimationFrame(frame);

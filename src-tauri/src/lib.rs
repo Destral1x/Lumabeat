@@ -1,4 +1,6 @@
 mod audio;
+#[cfg(windows)]
+mod media;
 
 use tauri::Manager;
 
@@ -10,6 +12,8 @@ pub fn run() {
                 let _ = window.set_ignore_cursor_events(true);
             }
             audio::start(app.handle().clone());
+            #[cfg(windows)]
+            media::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())
