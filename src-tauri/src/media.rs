@@ -33,7 +33,7 @@ struct Cache {
 
 fn read_cover(props: &Props) -> Option<String> {
     let thumb = props.Thumbnail().ok()?;
-    let stream = thumb.OpenReadAsync().ok()?.get().ok()?;
+    let stream = thumb.OpenReadAsync().ok()?.join().ok()?;
     let size = stream.Size().ok()? as u32;
     if size == 0 || size > 8 * 1024 * 1024 {
         return None;
@@ -48,7 +48,7 @@ fn read_cover(props: &Props) -> Option<String> {
         mime
     };
     let reader = DataReader::CreateDataReader(&stream).ok()?;
-    reader.LoadAsync(size).ok()?.get().ok()?;
+    reader.LoadAsync(size).ok()?.join().ok()?;
     let mut buf = vec![0u8; size as usize];
     reader.ReadBytes(&mut buf).ok()?;
     Some(format!("data:{};base64,{}", mime, STANDARD.encode(buf)))
@@ -65,7 +65,7 @@ fn snapshot(session: &Session, cache: &mut Cache) -> TrackPayload {
         .map(|h| h.to_string())
         .unwrap_or_default();
 
-    let props = match session.TryGetMediaPropertiesAsync().and_then(|op| op.get()) {
+    let props = match session.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
         Ok(p) => p,
         Err(_) => {
             return TrackPayload {
@@ -111,7 +111,7 @@ pub fn start(app: AppHandle) {
         }
 
         let manager = loop {
-            match Manager::RequestAsync().and_then(|op| op.get()) {
+            match Manager::RequestAsync().and_then(|op| op.join()) {
                 Ok(m) => break m,
                 Err(e) => {
                     eprintln!("[lumabeat] SMTC manager error: {e}");
