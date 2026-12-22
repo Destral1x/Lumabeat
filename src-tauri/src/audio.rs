@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter};
 
 const FFT_SIZE: usize = 2048;
 const HOP: usize = 1024;
+const BANDS: usize = 32;
 
 #[derive(Clone, Serialize)]
 struct AudioPayload {
@@ -17,6 +18,7 @@ struct AudioPayload {
     mid: f32,
     treble: f32,
     beat: bool,
+    bands: Vec<f32>,
 }
 
 struct Analyzer {
@@ -27,6 +29,7 @@ struct Analyzer {
     fft: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
     peaks: [f32; 3],
+    band_peak: f32,
     bass_avg: f32,
     last_beat: Instant,
 }
@@ -48,6 +51,7 @@ impl Analyzer {
             fft,
             window,
             peaks: [1e-3; 3],
+            band_peak: 1e-3,
             bass_avg: 0.0,
             last_beat: Instant::now(),
         }
@@ -75,17 +79,16 @@ impl Analyzer {
         let bin_hz = self.sample_rate / FFT_SIZE as f32;
         let band = |lo: f32, hi: f32| -> f32 {
             let a = ((lo / bin_hz).ceil() as usize).max(1);
-            let b = ((hi / bin_hz).floor() as usize).min(FFT_SIZE / 2 - 1);
-            if b < a {
-                return 0.0;
-            }
+            let b = ((hi / bin_hz).floor() as usize)
+                .min(FFT_SIZE / 2 - 1)
+                .max(a);
             let sum: f32 = spec[a..=b].iter().map(|c| c.norm_sqr()).sum();
             (sum / (b - a + 1) as f32).sqrt() / FFT_SIZE as f32
         };
 
         let raw = [band(20.0, 150.0), band(150.0, 2000.0), band(2000.0, 10000.0)];
 
-        // Auto gain: track a slowly decaying peak per band
+        // Auto gain: slowly decaying peak per band
         let mut norm = [0.0f32; 3];
         for i in 0..3 {
             self.peaks[i] = (self.peaks[i] * 0.997).max(raw[i]).max(1e-3);
@@ -96,6 +99,25 @@ impl Analyzer {
             };
         }
         norm[0] = norm[0].powf(1.5);
+
+        // 32 log-spaced spectrum bands, 30 Hz .. 12 kHz
+        let (lo, hi) = (30.0f32, 12000.0f32);
+        let mut bands: Vec<f32> = (0..BANDS)
+            .map(|b| {
+                let f0 = lo * (hi / lo).powf(b as f32 / BANDS as f32);
+                let f1 = lo * (hi / lo).powf((b + 1) as f32 / BANDS as f32);
+                band(f0, f1)
+            })
+            .collect();
+        let frame_max = bands.iter().cloned().fold(0.0f32, f32::max);
+        self.band_peak = (self.band_peak * 0.997).max(frame_max).max(1e-3);
+        for v in bands.iter_mut() {
+            *v = if *v < 1e-4 {
+                0.0
+            } else {
+                (*v / self.band_peak).clamp(0.0, 1.0).powf(0.7)
+            };
+        }
 
         let beat = norm[0] > self.bass_avg * 1.3 + 0.12
             && self.last_beat.elapsed() > Duration::from_millis(180);
@@ -113,6 +135,7 @@ impl Analyzer {
                 mid: norm[1],
                 treble: norm[2],
                 beat,
+                bands,
             },
         );
     }

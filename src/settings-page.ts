@@ -1,0 +1,201 @@
+import { invoke } from '@tauri-apps/api/core';
+import { DEFAULTS, PRESETS, settings, update } from './config';
+import type { Settings } from './config';
+
+type Opt = [string, string];
+
+interface Field {
+  key: keyof Settings;
+  label: string;
+  kind: 'select' | 'range' | 'check';
+  options?: Opt[];
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+}
+
+interface Section {
+  title: string;
+  fields: Field[];
+}
+
+const presetOptions: Opt[] = Object.keys(PRESETS).map((k) => [k, k[0].toUpperCase() + k.slice(1)]);
+
+const sections: Section[] = [
+  {
+    title: 'Edge light',
+    fields: [
+      {
+        key: 'theme',
+        label: 'Theme',
+        kind: 'select',
+        options: [
+          ['border', 'Reactive border'],
+          ['flow', 'Flow border'],
+          ['bars', 'Side bars (spectrum)'],
+        ],
+      },
+      {
+        key: 'mode',
+        label: 'Reaction',
+        kind: 'select',
+        options: [
+          ['split', 'Split: bass bottom, mids sides, treble top'],
+          ['unified', 'Unified: whole spectrum on every edge'],
+        ],
+      },
+      { key: 'useCoverColors', label: 'Colors from album art', kind: 'check' },
+      { key: 'preset', label: 'Color preset (no cover art)', kind: 'select', options: presetOptions },
+      { key: 'thickness', label: 'Max thickness', kind: 'range', min: 60, max: 320, step: 5, unit: ' px' },
+      { key: 'intensity', label: 'Brightness', kind: 'range', min: 0.2, max: 2, step: 0.05 },
+      { key: 'sensitivity', label: 'Sensitivity', kind: 'range', min: 0.5, max: 2.5, step: 0.05 },
+      { key: 'falloff', label: 'Glow falloff', kind: 'range', min: 1, max: 3, step: 0.1 },
+      { key: 'beatFlash', label: 'Beat flash', kind: 'range', min: 0, max: 2, step: 0.05 },
+      { key: 'hueDrift', label: 'Rainbow drift speed', kind: 'range', min: 0, max: 1, step: 0.05 },
+    ],
+  },
+  {
+    title: 'Player and lyrics',
+    fields: [
+      { key: 'showPlayer', label: 'Show glass player', kind: 'check' },
+      { key: 'showLyrics', label: 'Show synced lyrics', kind: 'check' },
+      { key: 'lyricsOffsetMs', label: 'Lyrics offset', kind: 'range', min: -2000, max: 2000, step: 50, unit: ' ms' },
+    ],
+  },
+  {
+    title: 'Power',
+    fields: [{ key: 'lowPowerFps', label: 'Limit to 30 FPS on battery', kind: 'check' }],
+  },
+];
+
+function set(key: keyof Settings, value: unknown) {
+  update({ [key]: value } as unknown as Partial<Settings>);
+}
+
+function fmt(n: number, f: Field) {
+  const digits = Number.isInteger(f.step ?? 1) ? 0 : 2;
+  return n.toFixed(digits) + (f.unit ?? '');
+}
+
+function row(f: Field): HTMLElement {
+  const wrap = document.createElement('label');
+  wrap.className = 'row';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = f.label;
+  wrap.append(name);
+
+  const val = (settings as unknown as Record<string, unknown>)[f.key];
+
+  if (f.kind === 'select') {
+    const sel = document.createElement('select');
+    for (const [v, l] of f.options ?? []) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = l;
+      sel.append(o);
+    }
+    sel.value = String(val);
+    sel.onchange = () => set(f.key, sel.value);
+    wrap.append(sel);
+  } else if (f.kind === 'check') {
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = Boolean(val);
+    cb.onchange = () => set(f.key, cb.checked);
+    wrap.append(cb);
+  } else {
+    const box = document.createElement('div');
+    box.className = 'rng';
+    const r = document.createElement('input');
+    r.type = 'range';
+    r.min = String(f.min);
+    r.max = String(f.max);
+    r.step = String(f.step);
+    r.value = String(val);
+    const out = document.createElement('output');
+    out.textContent = fmt(Number(val), f);
+    r.oninput = () => {
+      const n = parseFloat(r.value);
+      out.textContent = fmt(n, f);
+      set(f.key, n);
+    };
+    box.append(r, out);
+    wrap.append(box);
+  }
+  return wrap;
+}
+
+function renderSection(s: Section): HTMLElement {
+  const sec = document.createElement('section');
+  const h = document.createElement('h2');
+  h.textContent = s.title;
+  sec.append(h);
+  for (const f of s.fields) sec.append(row(f));
+  return sec;
+}
+
+async function monitorsSection(): Promise<HTMLElement> {
+  const sec = document.createElement('section');
+  const h = document.createElement('h2');
+  h.textContent = 'Monitors';
+  sec.append(h);
+
+  let count = 1;
+  try {
+    count = await invoke<number>('monitor_count');
+  } catch {
+    /* keep a single monitor */
+  }
+  for (let i = 0; i < count; i++) {
+    const wrap = document.createElement('label');
+    wrap.className = 'row';
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = `Light on monitor ${i + 1}`;
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !settings.monitorsOff.includes(i);
+    cb.onchange = () => {
+      const off = settings.monitorsOff.filter((n) => n !== i);
+      if (!cb.checked) off.push(i);
+      update({ monitorsOff: off });
+    };
+    wrap.append(name, cb);
+    sec.append(wrap);
+  }
+  return sec;
+}
+
+function actions(): HTMLElement {
+  const sec = document.createElement('section');
+  sec.className = 'actions';
+  const mk = (label: string, fn: () => void, danger = false) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (danger) b.className = 'danger';
+    b.onclick = fn;
+    sec.append(b);
+  };
+  mk('Toggle edge light', () => void invoke('app_command', { cmd: 'toggle-light' }));
+  mk('Toggle player', () => void invoke('app_command', { cmd: 'toggle-player' }));
+  mk('Reset to defaults', () => {
+    update({ ...DEFAULTS });
+    location.reload();
+  });
+  mk('Quit lumabeat', () => void invoke('app_command', { cmd: 'quit' }), true);
+  return sec;
+}
+
+async function main() {
+  const app = document.getElementById('app')!;
+  const head = document.createElement('header');
+  head.innerHTML = '<h1>lumabeat</h1><p>Light that keeps time. Changes apply instantly and are saved.</p>';
+  app.append(head);
+  for (const s of sections) app.append(renderSection(s));
+  app.append(await monitorsSection());
+  app.append(actions());
+}
+
+void main();

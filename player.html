@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang='en'>
+  <head>
+    <meta charset='UTF-8' />
+    <meta name='viewport' content='width=device-width, initial-scale=1.0' />
+    <title>lumabeat player</title>
+    <link rel='stylesheet' href='/src/player.css' />
+  </head>
+  <body>
+    <div id='card'>
+      <div id='bg'></div>
+      <div id='top'>
+        <img id='cover' alt='' />
+        <div id='meta'>
+          <div id='title'>Nothing playing</div>
+          <div id='artist'></div>
+          <div id='app'></div>
+        </div>
+        <button id='close' title='Hide player'>&times;</button>
+      </div>
+      <div id='lyrics'>
+        <div class='ln l-2'></div>
+        <div class='ln l-1'></div>
+        <div class='ln l0'></div>
+        <div class='ln l1'></div>
+        <div class='ln l2'></div>
+      </div>
+      <div id='bar'>
+        <span id='t0'>0:00</span>
+        <input id='seek' type='range' min='0' max='1000' value='0' />
+        <span id='t1'>0:00</span>
+      </div>
+      <div id='ctrl'>
+        <button id='prev' title='Previous'>
+          <svg viewBox='0 0 24 24' width='20' height='20' fill='currentColor'><path d='M6 6h2v12H6zM20 6v12L9.5 12z' /></svg>
+        </button>
+        <button id='play' class='main' title='Play / pause'>
+          <svg class='ico-play' viewBox='0 0 24 24' width='22' height='22' fill='currentColor'><path d='M8 5v14l11-7z' /></svg>
+          <svg class='ico-pause' viewBox='0 0 24 24' width='22' height='22' fill='currentColor'><path d='M6 5h4v14H6zM14 5h4v14h-4z' /></svg>
+        </button>
+        <button id='next' title='Next'>
+          <svg viewBox='0 0 24 24' width='20' height='20' fill='currentColor'><path d='M16 6h2v12h-2zM4 6v12l10.5-6z' /></svg>
+        </button>
+      </div>
+    </div>
+    <script type='module' src='/src/player.ts'></script>
+  </body>
+</html>
