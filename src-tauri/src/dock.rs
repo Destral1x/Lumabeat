@@ -6,6 +6,8 @@ use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static DELAY_MS: AtomicU64 = AtomicU64::new(12_000);
+static DOCKED: AtomicBool = AtomicBool::new(false);
+static WAKE: AtomicBool = AtomicBool::new(false);
 
 // how much of the player stays visible at the screen edge (css px)
 const STRIP_CSS_PX: f64 = 14.0;
@@ -14,6 +16,15 @@ const SLIDE_MS: u64 = 420;
 pub fn configure(enabled: bool, delay_ms: u64) {
     ENABLED.store(enabled, Ordering::Relaxed);
     DELAY_MS.store(delay_ms.clamp(3_000, 120_000), Ordering::Relaxed);
+}
+
+pub fn is_docked() -> bool {
+    DOCKED.load(Ordering::Relaxed)
+}
+
+// asks the docked player to slide back out (used by the hotkey)
+pub fn wake() {
+    WAKE.store(true, Ordering::Relaxed);
 }
 
 struct Rect {
@@ -135,6 +146,11 @@ pub fn start(app: AppHandle) {
             let inside = rect.contains(cursor.x, cursor.y);
             let visible = win.is_visible().unwrap_or(false);
 
+            DOCKED.store(docked, Ordering::Relaxed);
+            if !docked {
+                WAKE.store(false, Ordering::Relaxed);
+            }
+
             if !ENABLED.load(Ordering::Relaxed) || !visible {
                 if docked {
                     if visible {
@@ -150,7 +166,7 @@ pub fn start(app: AppHandle) {
             }
 
             if docked {
-                if inside {
+                if inside || WAKE.swap(false, Ordering::Relaxed) {
                     emit_state(&win, false, edge);
                     slide(&win, pos, home);
                     docked = false;

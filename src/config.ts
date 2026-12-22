@@ -37,6 +37,7 @@ export interface Settings {
   lyricsOffsetMs: number;
   autoDock: boolean; // player slides to the screen edge when idle
   dockDelaySec: number; // idle time before it slides away
+  hotkey: string; // global shortcut that shows or hides the player, empty = off
   lowPowerFps: boolean; // 30 FPS cap on battery
 }
 
@@ -57,6 +58,7 @@ export const DEFAULTS: Settings = {
   lyricsOffsetMs: 0,
   autoDock: true,
   dockDelaySec: 12,
+  hotkey: 'Ctrl+Alt+L',
   lowPowerFps: true,
 };
 

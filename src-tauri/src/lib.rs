@@ -1,5 +1,7 @@
 mod audio;
 mod dock;
+#[cfg(windows)]
+mod hotkey;
 mod lyrics;
 #[cfg(windows)]
 mod media;
@@ -46,6 +48,33 @@ fn dock_config(enabled: bool, delay_sec: f64) {
     dock::configure(enabled, (delay_sec * 1000.0) as u64);
 }
 
+// Registers the global hotkey that shows or hides the player. Empty string = off.
+#[tauri::command]
+fn set_hotkey(app: AppHandle, combo: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        hotkey::set(&app, &combo)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (&app, &combo);
+        Ok(())
+    }
+}
+
+// Called when the hotkey is pressed: slide a docked player out, otherwise show or hide it
+pub(crate) fn on_hotkey(app: &AppHandle) {
+    let visible = app
+        .get_webview_window("player")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if visible && dock::is_docked() {
+        dock::wake();
+    } else {
+        tray::toggle_window(app, "player");
+    }
+}
+
 // Starts the NSIS uninstaller that sits next to the installed lumabeat.exe
 #[tauri::command]
 fn uninstall(app: AppHandle) -> Result<(), String> {
@@ -88,13 +117,18 @@ fn hide_on_close(app: &AppHandle, label: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(hotkey::plugin());
+
+    builder
         .manage(ControlTx(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             media_control,
             app_command,
             monitor_count,
             dock_config,
+            set_hotkey,
             uninstall
         ])
         .setup(|app| {
