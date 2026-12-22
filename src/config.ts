@@ -38,6 +38,8 @@ export interface Settings {
   autoDock: boolean; // player slides to the screen edge when idle
   dockDelaySec: number; // idle time before it slides away
   hotkey: string; // global shortcut that shows or hides the player, empty = off
+  settingsHotkey: string; // global shortcut that opens the settings, empty = off
+  onboarded: boolean; // the welcome guide has been seen
   lowPowerFps: boolean; // 30 FPS cap on battery
 }
 
@@ -59,6 +61,8 @@ export const DEFAULTS: Settings = {
   autoDock: true,
   dockDelaySec: 12,
   hotkey: 'Ctrl+Alt+L',
+  settingsHotkey: 'Ctrl+Alt+S',
+  onboarded: false,
   lowPowerFps: true,
 };
 

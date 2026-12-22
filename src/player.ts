@@ -288,6 +288,8 @@ $('prev').addEventListener('click', () => control('prev'));
 $('next').addEventListener('click', () => control('next'));
 playBtn.addEventListener('click', () => control('toggle'));
 
+$('gear').addEventListener('click', () => void invoke('app_command', { cmd: 'open-settings' }));
+
 // Hides the player until the next launch. "Show glass player" in settings stays as it was.
 $('close').addEventListener('click', () => {
   getCurrentWindow()
@@ -323,6 +325,7 @@ document.querySelectorAll<HTMLElement>('.cbtn').forEach((b) => {
   liquid(b, { bezel: main ? 24 : 18, strength: main ? 26 : 20, blur: 1 });
 });
 liquid($('close'), { bezel: 10, strength: 10, blur: 1 });
+liquid($('gear'), { bezel: 10, strength: 10, blur: 1 });
 
 onSettings(() => {
   layout();
@@ -330,5 +333,9 @@ onSettings(() => {
 });
 layout();
 syncDock();
-void invoke('set_hotkey', { combo: settings.hotkey }).catch((err) => console.error('hotkey', err));
+void invoke('set_hotkey', { action: 'player', combo: settings.hotkey }).catch((err) => console.error('hotkey', err));
+void invoke('set_hotkey', { action: 'settings', combo: settings.settingsHotkey }).catch((err) =>
+  console.error('hotkey', err),
+);
+if (!settings.onboarded) void invoke('app_command', { cmd: 'open-settings' });
 requestAnimationFrame(tick);

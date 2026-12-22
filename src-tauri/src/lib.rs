@@ -48,30 +48,37 @@ fn dock_config(enabled: bool, delay_sec: f64) {
     dock::configure(enabled, (delay_sec * 1000.0) as u64);
 }
 
-// Registers the global hotkey that shows or hides the player. Empty string = off.
+// Registers a global hotkey. action is "player" (default) or "settings". Empty combo = off.
 #[tauri::command]
-fn set_hotkey(app: AppHandle, combo: String) -> Result<(), String> {
+fn set_hotkey(app: AppHandle, combo: String, action: Option<String>) -> Result<(), String> {
     #[cfg(windows)]
     {
-        hotkey::set(&app, &combo)
+        hotkey::set(&app, action.as_deref().unwrap_or("player"), &combo)
     }
     #[cfg(not(windows))]
     {
-        let _ = (&app, &combo);
+        let _ = (&app, &combo, &action);
         Ok(())
     }
 }
 
-// Called when the hotkey is pressed: slide a docked player out, otherwise show or hide it
-pub(crate) fn on_hotkey(app: &AppHandle) {
-    let visible = app
-        .get_webview_window("player")
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
-    if visible && dock::is_docked() {
-        dock::wake();
-    } else {
-        tray::toggle_window(app, "player");
+// Called when a registered hotkey is pressed
+#[cfg(windows)]
+pub(crate) fn on_hotkey(app: &AppHandle, action: &str) {
+    match action {
+        "settings" => tray::show_window(app, "settings"),
+        _ => {
+            // a docked player slides out, otherwise show or hide it
+            let visible = app
+                .get_webview_window("player")
+                .and_then(|w| w.is_visible().ok())
+                .unwrap_or(false);
+            if visible && dock::is_docked() {
+                dock::wake();
+            } else {
+                tray::toggle_window(app, "player");
+            }
+        }
     }
 }
 
