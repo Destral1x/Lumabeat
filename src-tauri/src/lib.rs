@@ -40,6 +40,22 @@ fn monitor_count(app: AppHandle) -> usize {
     app.available_monitors().map(|m| m.len()).unwrap_or(1)
 }
 
+// Starts the NSIS uninstaller that sits next to the installed lumabeat.exe
+#[tauri::command]
+fn uninstall(app: AppHandle) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let uninstaller = exe
+        .parent()
+        .map(|dir| dir.join("uninstall.exe"))
+        .filter(|path| path.exists())
+        .ok_or_else(|| "uninstall.exe not found. It exists only in an installed build.".to_string())?;
+    std::process::Command::new(uninstaller)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    app.exit(0);
+    Ok(())
+}
+
 fn place_player(app: &AppHandle) {
     if let (Some(w), Ok(Some(m))) = (app.get_webview_window("player"), app.primary_monitor()) {
         if let Ok(size) = w.outer_size() {
@@ -71,10 +87,19 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             media_control,
             app_command,
-            monitor_count
+            monitor_count,
+            uninstall
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            #[cfg(windows)]
+            {
+                use tauri_plugin_autostart::MacosLauncher;
+                handle.plugin(tauri_plugin_autostart::init(
+                    MacosLauncher::LaunchAgent,
+                    None,
+                ))?;
+            }
             overlay::create_all(&handle)?;
             tray::init(&handle)?;
             place_player(&handle);

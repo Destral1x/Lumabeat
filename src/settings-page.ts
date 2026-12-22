@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { DEFAULTS, PRESETS, settings, update } from './config';
 import type { Settings } from './config';
 
@@ -168,9 +169,43 @@ async function monitorsSection(): Promise<HTMLElement> {
   return sec;
 }
 
+async function appSection(): Promise<HTMLElement> {
+  const sec = document.createElement('section');
+  const h = document.createElement('h2');
+  h.textContent = 'App';
+  sec.append(h);
+
+  const wrap = document.createElement('label');
+  wrap.className = 'row';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = 'Launch at Windows login';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  try {
+    cb.checked = await isEnabled();
+  } catch {
+    cb.disabled = true;
+  }
+  cb.onchange = async () => {
+    try {
+      if (cb.checked) await enable();
+      else await disable();
+    } catch {
+      cb.checked = !cb.checked;
+    }
+  };
+  wrap.append(name, cb);
+  sec.append(wrap);
+  return sec;
+}
+
 function actions(): HTMLElement {
   const sec = document.createElement('section');
   sec.className = 'actions';
+  const note = document.createElement('p');
+  note.className = 'note';
+
   const mk = (label: string, fn: () => void, danger = false) => {
     const b = document.createElement('button');
     b.textContent = label;
@@ -184,7 +219,13 @@ function actions(): HTMLElement {
     update({ ...DEFAULTS });
     location.reload();
   });
+  mk('Uninstall lumabeat', () => {
+    invoke('uninstall').catch((e) => {
+      note.textContent = String(e);
+    });
+  }, true);
   mk('Quit lumabeat', () => void invoke('app_command', { cmd: 'quit' }), true);
+  sec.append(note);
   return sec;
 }
 
@@ -195,6 +236,7 @@ async function main() {
   app.append(head);
   for (const s of sections) app.append(renderSection(s));
   app.append(await monitorsSection());
+  app.append(await appSection());
   app.append(actions());
 }
 
