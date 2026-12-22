@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { DEFAULTS, PRESETS, settings, update } from './config';
 import type { Settings } from './config';
+import { showTour } from './tour';
 import { updatesSection } from './updates';
 
 type Opt = [string, string];
@@ -192,6 +193,46 @@ function comboFrom(e: KeyboardEvent): string | null {
   return [...mods, key].join('+');
 }
 
+function hotkeyRow(
+  sec: HTMLElement,
+  label: string,
+  action: 'player' | 'settings',
+  key: 'hotkey' | 'settingsHotkey',
+) {
+  const r = document.createElement('div');
+  r.className = 'row';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = label;
+  const box = document.createElement('input');
+  box.type = 'text';
+  box.readOnly = true;
+  box.value = settings[key] || 'Off';
+  const note = document.createElement('p');
+  note.className = 'note';
+
+  box.onkeydown = async (e) => {
+    e.preventDefault();
+    if (e.key === 'Escape') {
+      box.blur();
+      return;
+    }
+    const combo = e.key === 'Backspace' || e.key === 'Delete' ? '' : comboFrom(e);
+    if (combo === null) return;
+    try {
+      await invoke('set_hotkey', { action, combo });
+      set(key, combo);
+      box.value = combo || 'Off';
+      note.textContent = combo ? '' : 'Hotkey is off.';
+    } catch (err) {
+      note.textContent = String(err);
+    }
+  };
+
+  r.append(name, box);
+  sec.append(r, note);
+}
+
 async function appSection(): Promise<HTMLElement> {
   const sec = document.createElement('section');
   const h = document.createElement('h2');
@@ -221,36 +262,8 @@ async function appSection(): Promise<HTMLElement> {
   wrap.append(name, cb);
   sec.append(wrap);
 
-  const hkRow = document.createElement('div');
-  hkRow.className = 'row';
-  const hkName = document.createElement('span');
-  hkName.className = 'name';
-  hkName.textContent = 'Player hotkey (click, then press keys)';
-  const hkBox = document.createElement('input');
-  hkBox.type = 'text';
-  hkBox.readOnly = true;
-  hkBox.value = settings.hotkey || 'Off';
-  const hkNote = document.createElement('p');
-  hkNote.className = 'note';
-  hkBox.onkeydown = async (e) => {
-    e.preventDefault();
-    if (e.key === 'Escape') {
-      hkBox.blur();
-      return;
-    }
-    const combo = e.key === 'Backspace' || e.key === 'Delete' ? '' : comboFrom(e);
-    if (combo === null) return;
-    try {
-      await invoke('set_hotkey', { combo });
-      update({ hotkey: combo });
-      hkBox.value = combo || 'Off';
-      hkNote.textContent = combo ? '' : 'Hotkey is off.';
-    } catch (err) {
-      hkNote.textContent = String(err);
-    }
-  };
-  hkRow.append(hkName, hkBox);
-  sec.append(hkRow, hkNote);
+  hotkeyRow(sec, 'Show / hide player hotkey (click, press keys)', 'player', 'hotkey');
+  hotkeyRow(sec, 'Open settings hotkey (click, press keys)', 'settings', 'settingsHotkey');
   return sec;
 }
 
@@ -267,11 +280,13 @@ function actions(): HTMLElement {
     b.onclick = fn;
     sec.append(b);
   };
+  mk('Show guide', () => showTour());
   mk('Toggle edge light', () => void invoke('app_command', { cmd: 'toggle-light' }));
   mk('Toggle player', () => void invoke('app_command', { cmd: 'toggle-player' }));
   mk('Reset to defaults', () => {
-    update({ ...DEFAULTS });
-    void invoke('set_hotkey', { combo: DEFAULTS.hotkey }).catch(() => {});
+    update({ ...DEFAULTS, onboarded: true });
+    void invoke('set_hotkey', { action: 'player', combo: DEFAULTS.hotkey }).catch(() => {});
+    void invoke('set_hotkey', { action: 'settings', combo: DEFAULTS.settingsHotkey }).catch(() => {});
     location.reload();
   });
   mk('Uninstall lumabeat', () => {
@@ -294,6 +309,7 @@ async function main() {
   app.append(await appSection());
   app.append(await updatesSection());
   app.append(actions());
+  if (!settings.onboarded) showTour();
 }
 
 void main();
