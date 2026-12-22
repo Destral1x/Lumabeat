@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
-import { onSettings, settings, update } from './config';
+import { onSettings, settings } from './config';
 import { liquid } from './glass';
 import { extractPalette } from './palette';
 import { wordTimes } from './wordtiming';
@@ -288,9 +288,8 @@ $('prev').addEventListener('click', () => control('prev'));
 $('next').addEventListener('click', () => control('next'));
 playBtn.addEventListener('click', () => control('toggle'));
 
+// Hides the player until the next launch. "Show glass player" in settings stays as it was.
 $('close').addEventListener('click', () => {
-  shownPlayer = false;
-  update({ showPlayer: false });
   getCurrentWindow()
     .hide()
     .catch((err) => console.error('hide failed', err));
