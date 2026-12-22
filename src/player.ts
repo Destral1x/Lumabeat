@@ -330,4 +330,5 @@ onSettings(() => {
 });
 layout();
 syncDock();
+void invoke('set_hotkey', { combo: settings.hotkey }).catch((err) => console.error('hotkey', err));
 requestAnimationFrame(tick);

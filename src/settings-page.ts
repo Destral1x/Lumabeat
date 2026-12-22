@@ -172,6 +172,26 @@ async function monitorsSection(): Promise<HTMLElement> {
   return sec;
 }
 
+// Turns a key press into a shortcut string such as Ctrl+Alt+L, or null if it is not usable
+function comboFrom(e: KeyboardEvent): string | null {
+  const code = e.code;
+  let key = '';
+  if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+  else if (/^Digit[0-9]$/.test(code)) key = code.slice(5);
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) key = code;
+  else if (code === 'Space') key = 'Space';
+  else if (/^Arrow(Up|Down|Left|Right)$/.test(code)) key = code.slice(5);
+  else return null;
+
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Super');
+  if (mods.length === 0 && !/^F\d+$/.test(key)) return null;
+  return [...mods, key].join('+');
+}
+
 async function appSection(): Promise<HTMLElement> {
   const sec = document.createElement('section');
   const h = document.createElement('h2');
@@ -200,6 +220,37 @@ async function appSection(): Promise<HTMLElement> {
   };
   wrap.append(name, cb);
   sec.append(wrap);
+
+  const hkRow = document.createElement('div');
+  hkRow.className = 'row';
+  const hkName = document.createElement('span');
+  hkName.className = 'name';
+  hkName.textContent = 'Player hotkey (click, then press keys)';
+  const hkBox = document.createElement('input');
+  hkBox.type = 'text';
+  hkBox.readOnly = true;
+  hkBox.value = settings.hotkey || 'Off';
+  const hkNote = document.createElement('p');
+  hkNote.className = 'note';
+  hkBox.onkeydown = async (e) => {
+    e.preventDefault();
+    if (e.key === 'Escape') {
+      hkBox.blur();
+      return;
+    }
+    const combo = e.key === 'Backspace' || e.key === 'Delete' ? '' : comboFrom(e);
+    if (combo === null) return;
+    try {
+      await invoke('set_hotkey', { combo });
+      update({ hotkey: combo });
+      hkBox.value = combo || 'Off';
+      hkNote.textContent = combo ? '' : 'Hotkey is off.';
+    } catch (err) {
+      hkNote.textContent = String(err);
+    }
+  };
+  hkRow.append(hkName, hkBox);
+  sec.append(hkRow, hkNote);
   return sec;
 }
 
@@ -220,6 +271,7 @@ function actions(): HTMLElement {
   mk('Toggle player', () => void invoke('app_command', { cmd: 'toggle-player' }));
   mk('Reset to defaults', () => {
     update({ ...DEFAULTS });
+    void invoke('set_hotkey', { combo: DEFAULTS.hotkey }).catch(() => {});
     location.reload();
   });
   mk('Uninstall lumabeat', () => {
