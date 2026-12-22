@@ -65,6 +65,32 @@ export function drawBorder(ctx: CanvasRenderingContext2D, f: Frame, alphaScale =
   fadePoly(ctx, [[0, 0], [tl, tt], [tl, h - tb], [0, h]], 0, 0, tl, 0, colors[3], a[3], lAdd);
 }
 
+// Pre-rendered soft glow dots, cached by quantized color (much cheaper than shadowBlur)
+const sprites = new Map<string, HTMLCanvasElement>();
+
+function glowSprite(c: Hsl, lAdd: number): HTMLCanvasElement {
+  const hue = (Math.round(c.h / 6) * 6) % 360;
+  const sat = Math.round(clamp(c.s, 0, 100) / 10) * 10;
+  const lig = Math.round(clamp(c.l + lAdd, 0, 92) / 6) * 6;
+  const key = `${hue}|${sat}|${lig}`;
+  let sp = sprites.get(key);
+  if (!sp) {
+    if (sprites.size > 300) sprites.clear();
+    sp = document.createElement('canvas');
+    sp.width = 64;
+    sp.height = 64;
+    const g = sp.getContext('2d')!;
+    const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, `hsla(${hue}, ${sat}%, ${lig}%, 1)`);
+    rg.addColorStop(0.35, `hsla(${hue}, ${sat}%, ${lig}%, 0.55)`);
+    rg.addColorStop(1, `hsla(${hue}, ${sat}%, ${lig}%, 0)`);
+    g.fillStyle = rg;
+    g.fillRect(0, 0, 64, 64);
+    sprites.set(key, sp);
+  }
+  return sp;
+}
+
 // Theme 2: soft border plus light comets travelling around the screen perimeter
 let phase = 0;
 export function drawFlow(ctx: CanvasRenderingContext2D, f: Frame) {
@@ -89,24 +115,21 @@ export function drawFlow(ctx: CanvasRenderingContext2D, f: Frame) {
 
   const heads = 3;
   const trail = P * 0.16;
-  const steps = 36;
+  const steps = 24;
   ctx.globalCompositeOperation = 'lighter';
   for (let hd = 0; hd < heads; hd++) {
-    const c = f.colors[hd % 4];
+    const sp = glowSprite(f.colors[hd % 4], 8);
     for (let k = 0; k < steps; k++) {
       const u = k / steps;
       const [x, y] = at(phase * P + (hd * P) / heads - u * trail);
       const alpha = (1 - u) * (0.3 + f.level * 0.5 + f.pulse * 0.3) * s.intensity;
       const r = (10 + f.bass * 18 + f.pulse * 10) * (1 - u * 0.6);
-      ctx.fillStyle = hsla(c, alpha * 0.9, 8);
-      ctx.shadowColor = hsla(c, alpha);
-      ctx.shadowBlur = r * 1.6;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+      const d = r * 3.6;
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.drawImage(sp, x - d / 2, y - d / 2, d, d);
     }
   }
-  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
 }
 
