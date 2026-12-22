@@ -4,10 +4,10 @@ Ambient screen-edge lighting, desktop mini-player, and synced lyrics that react 
 
 ## Roadmap
 
-- [x] **Stage 1 — Transparent Click-Through Overlay:** Borderless fullscreen Tauri v2 window with click-through (`set_ignore_cursor_events`) and 60fps Canvas edge glow.
-- [ ] **Stage 2 — System Audio Reactivity (WASAPI Loopback + FFT):** Capture system audio without a microphone and pulse the edge light to the beat.
-- [ ] **Stage 3 — Windows SMTC Integration:** Read currently playing track, play/pause state, and album artwork from Spotify, YouTube Music, SoundCloud, etc., and extract dominant colors.
-- [ ] **Stage 4 — Tray, Mini-Player & Lyrics:** System tray controls, glass desktop player, and synced lyrics via LRCLIB.
+- [x] **Stage 1 - Transparent Click-Through Overlay:** Borderless Tauri v2 window with click-through (`set_ignore_cursor_events`) and Canvas edge glow.
+- [x] **Stage 2 - System Audio Reactivity:** WASAPI loopback via `cpal`, FFT via `rustfft`, bass/mid/treble bands with auto-gain and beat detection.
+- [ ] **Stage 3 - Windows SMTC Integration:** Read currently playing track, play/pause state, and album artwork, and extract dominant colors.
+- [ ] **Stage 4 - Tray, Mini-Player & Lyrics:** System tray controls, glass desktop player, and synced lyrics via LRCLIB.
 
 ## Prerequisites (Windows)
 
@@ -21,5 +21,6 @@ Ambient screen-edge lighting, desktop mini-player, and synced lyrics that react 
 git clone https://github.com/Destral1x/lumabeat.git
 cd lumabeat
 npm install
+npm run tauri icon app-icon.png   # generate icons from any 512x512 PNG
 npm run tauri dev
 ```
