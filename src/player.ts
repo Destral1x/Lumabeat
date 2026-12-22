@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LogicalSize } from '@tauri-apps/api/dpi';
 import { onSettings, settings, update } from './config';
+import { liquid } from './glass';
 import { extractPalette } from './palette';
 import { wordTimes } from './wordtiming';
 
@@ -36,6 +37,11 @@ interface LyricsPayload {
   instrumental: boolean;
   synced: LyricLine[];
   plain: string;
+}
+
+interface DockPayload {
+  docked: boolean;
+  edge: string;
 }
 
 interface BuiltLine {
@@ -117,6 +123,10 @@ function setCover(url: string | null) {
       );
     })
     .catch(() => {});
+}
+
+function syncDock() {
+  void invoke('dock_config', { enabled: settings.autoDock, delaySec: settings.dockDelaySec });
 }
 
 function layout() {
@@ -268,10 +278,23 @@ listen<LyricsPayload>('lyrics', (e) => {
   lyrics = e.payload;
 });
 
+listen<DockPayload>('dock-state', (e) => {
+  card.classList.remove('edge-left', 'edge-right', 'edge-top');
+  card.classList.toggle('docked', e.payload.docked);
+  if (e.payload.docked) card.classList.add(`edge-${e.payload.edge}`);
+});
+
 $('prev').addEventListener('click', () => control('prev'));
 $('next').addEventListener('click', () => control('next'));
 playBtn.addEventListener('click', () => control('toggle'));
-$('close').addEventListener('click', () => update({ showPlayer: false }));
+
+$('close').addEventListener('click', () => {
+  shownPlayer = false;
+  update({ showPlayer: false });
+  getCurrentWindow()
+    .hide()
+    .catch((err) => console.error('hide failed', err));
+});
 
 seek.addEventListener('pointerdown', () => {
   seeking = true;
@@ -295,6 +318,17 @@ card.addEventListener('mousedown', (e) => {
   void getCurrentWindow().startDragging();
 });
 
-onSettings(() => layout());
+liquid($('dock'), { bezel: 26, strength: 30, blur: 2 });
+document.querySelectorAll<HTMLElement>('.cbtn').forEach((b) => {
+  const main = b.classList.contains('main');
+  liquid(b, { bezel: main ? 24 : 18, strength: main ? 26 : 20, blur: 1 });
+});
+liquid($('close'), { bezel: 10, strength: 10, blur: 1 });
+
+onSettings(() => {
+  layout();
+  syncDock();
+});
 layout();
+syncDock();
 requestAnimationFrame(tick);
