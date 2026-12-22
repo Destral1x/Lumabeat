@@ -63,6 +63,8 @@ const sections: Section[] = [
       { key: 'showPlayer', label: 'Show glass player', kind: 'check' },
       { key: 'showLyrics', label: 'Show synced lyrics', kind: 'check' },
       { key: 'lyricsOffsetMs', label: 'Lyrics offset', kind: 'range', min: -2000, max: 2000, step: 50, unit: ' ms' },
+      { key: 'autoDock', label: 'Slide to the screen edge when idle', kind: 'check' },
+      { key: 'dockDelaySec', label: 'Idle time before sliding away', kind: 'range', min: 5, max: 60, step: 1, unit: ' s' },
     ],
   },
   {

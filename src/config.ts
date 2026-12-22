@@ -35,6 +35,8 @@ export interface Settings {
   showPlayer: boolean;
   showLyrics: boolean;
   lyricsOffsetMs: number;
+  autoDock: boolean; // player slides to the screen edge when idle
+  dockDelaySec: number; // idle time before it slides away
   lowPowerFps: boolean; // 30 FPS cap on battery
 }
 
@@ -53,6 +55,8 @@ export const DEFAULTS: Settings = {
   showPlayer: true,
   showLyrics: true,
   lyricsOffsetMs: 0,
+  autoDock: true,
+  dockDelaySec: 12,
   lowPowerFps: true,
 };
 

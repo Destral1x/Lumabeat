@@ -1,4 +1,5 @@
 mod audio;
+mod dock;
 mod lyrics;
 #[cfg(windows)]
 mod media;
@@ -38,6 +39,11 @@ fn app_command(app: AppHandle, cmd: String) {
 #[tauri::command]
 fn monitor_count(app: AppHandle) -> usize {
     app.available_monitors().map(|m| m.len()).unwrap_or(1)
+}
+
+#[tauri::command]
+fn dock_config(enabled: bool, delay_sec: f64) {
+    dock::configure(enabled, (delay_sec * 1000.0) as u64);
 }
 
 // Starts the NSIS uninstaller that sits next to the installed lumabeat.exe
@@ -88,6 +94,7 @@ pub fn run() {
             media_control,
             app_command,
             monitor_count,
+            dock_config,
             uninstall
         ])
         .setup(|app| {
@@ -107,6 +114,7 @@ pub fn run() {
             place_player(&handle);
             hide_on_close(&handle, "settings");
             hide_on_close(&handle, "player");
+            dock::start(handle.clone());
             audio::start(handle.clone());
             #[cfg(windows)]
             {
