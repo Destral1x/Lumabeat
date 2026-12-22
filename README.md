@@ -1,2 +1,25 @@
 # lumabeat
-Ambient screen-edge lighting, desktop mini-player, and synced lyrics synced to your music. Built with Tauri (Rust + Web) for Windows.
+
+Ambient screen-edge lighting, desktop mini-player, and synced lyrics that react to your music. Built with **Tauri v2 (Rust + TypeScript)** for Windows.
+
+## Roadmap
+
+- [x] **Stage 1 — Transparent Click-Through Overlay:** Borderless fullscreen Tauri v2 window with click-through (`set_ignore_cursor_events`) and 60fps Canvas edge glow.
+- [ ] **Stage 2 — System Audio Reactivity (WASAPI Loopback + FFT):** Capture system audio without a microphone and pulse the edge light to the beat.
+- [ ] **Stage 3 — Windows SMTC Integration:** Read currently playing track, play/pause state, and album artwork from Spotify, YouTube Music, SoundCloud, etc., and extract dominant colors.
+- [ ] **Stage 4 — Tray, Mini-Player & Lyrics:** System tray controls, glass desktop player, and synced lyrics via LRCLIB.
+
+## Prerequisites (Windows)
+
+1. [Node.js (LTS)](https://nodejs.org/)
+2. [Rust (rustup)](https://rustup.rs/)
+3. [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (Desktop development with C++)
+
+## Getting Started
+
+```powershell
+git clone https://github.com/Destral1x/lumabeat.git
+cd lumabeat
+npm install
+npm run tauri dev
+```
